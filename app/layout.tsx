@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "ソウマガン",
-  description: "パドック観察の記録と答え合わせのためのノート",
+  description: "パドック観察の特訓サイト",
 };
 
 export default function RootLayout({
