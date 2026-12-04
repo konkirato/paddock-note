@@ -23,8 +23,12 @@ create table public.race_master (
   status text not null default 'entries' check (status in ('entries','drawn','final','cancelled')),
   -- JRAのページを開くための cname。末尾の検証値を計算できないため、リンクをたどって得た値を保存して再利用する。
   card_cname text,
-  odds_cname text,
+  odds_cname text,   -- 発売中は前売り・当日オッズのページ、結果確定後は確定オッズのページ
   result_cname text,
+  -- 取り込み処理が最後に各ページを取得した時刻(取得間隔の判断に使う)
+  card_fetched_at timestamptz,
+  odds_fetched_at timestamptz,
+  result_checked_at timestamptz,
   updated_at timestamptz not null default now(),
   created_at timestamptz not null default now(),
   unique (track, date, race_no)
@@ -55,8 +59,16 @@ create table public.race_entries (
 create unique index race_entries_horse_no_key
   on public.race_entries(race_id, horse_no) where horse_no is not null;
 
+-- 取り込み処理が、レースに属さないページ(メニュー・レース一覧)を最後に取得した時刻。
+-- key は 'card_menu' / 'result_menu' / 'list:<cname>' など。取り込み処理だけが使う。
+create table public.ingest_state (
+  key text primary key,
+  fetched_at timestamptz not null
+);
+
 alter table public.race_master enable row level security;
 alter table public.race_entries enable row level security;
+alter table public.ingest_state enable row level security; -- ポリシーなし = アプリからは読み書き不可
 
 -- 読み取りはログイン中のユーザー全員(匿名ログインのゲストも authenticated)。書き込み用のポリシーは作らない。
 create policy "race_master_read" on public.race_master for select to authenticated using (true);

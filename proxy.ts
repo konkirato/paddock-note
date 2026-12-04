@@ -47,7 +47,8 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // api/keep-alive は Vercel Cron から未ログインで呼ばれるので認証チェックの対象外
-    "/((?!_next/static|_next/image|favicon.ico|api/keep-alive|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    // api/keep-alive と api/ingest は定期実行から未ログインで呼ばれるので認証チェックの対象外
+    // (api/ingest は INGEST_SECRET で認証する)
+    "/((?!_next/static|_next/image|favicon.ico|api/keep-alive|api/ingest|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };
