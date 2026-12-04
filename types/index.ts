@@ -36,4 +36,7 @@ export interface Result {
   horseNo: number;
   finish: FinishPosition;
   oddsBand: OddsBand | null;
+  // JRAの確定データから自動判定したときだけ入る(手入力レースでは null)。人気との比較に使う。
+  finishPosition: number | null; // 確定着順。競走中止・失格は null
+  popularity: number | null; // 単勝人気
 }

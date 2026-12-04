@@ -1,7 +1,15 @@
 "use client";
 
 import { Donut } from "@/components/Donut";
+import { BIG_RUN_MARGIN, PERFORMANCES, type Performance } from "@/lib/performance";
 import { useStore } from "@/lib/store";
+
+const PERFORMANCE_NOTES: Record<Performance, string> = {
+  激走: `人気より${BIG_RUN_MARGIN}つ以上上`,
+  好走: "人気より上",
+  人気通り: "人気と同じ",
+  凡走: "人気より下",
+};
 
 const FINISH_COLORS = {
   first: "#1c1c1e",
@@ -11,10 +19,12 @@ const FINISH_COLORS = {
 };
 
 export default function StatsPage() {
-  const { getOverallStats, getFinishBreakdown, getOddsBandBreakdown } = useStore();
+  const { getOverallStats, getFinishBreakdown, getOddsBandBreakdown, getPerformanceStats } =
+    useStore();
   const stats = getOverallStats();
   const finish = getFinishBreakdown();
   const oddsBands = getOddsBandBreakdown();
+  const performance = getPerformanceStats();
 
   const segments = [
     { label: "1着", value: finish.first, color: FINISH_COLORS.first },
@@ -80,6 +90,52 @@ export default function StatsPage() {
               ))}
             </div>
           </div>
+        )}
+      </div>
+
+      <div className="mb-3.5 rounded-[14px] border border-border bg-card p-4">
+        <p className="mb-2 text-xs text-muted">
+          ◎の人気と着順の比較(JRAの確定データで判定した{performance.total}レース)
+        </p>
+        {performance.total === 0 ? (
+          <p className="text-sm text-muted">
+            JRAのレースを選んで観察すると、結果の確定後に人気と比べた走りが集計されます。
+          </p>
+        ) : (
+          <>
+            <div className="flex justify-center gap-6 pb-3">
+              <SubStat
+                value={`${Math.round(performance.outperformRate)}%`}
+                label="人気より上の着順"
+              />
+              <SubStat
+                value={`${performance.counts["激走"]}`}
+                label="激走"
+              />
+            </div>
+            <div className="border-t border-border pt-2">
+              {PERFORMANCES.map((p) => (
+                <div key={p} className="flex items-center gap-2 py-1 text-[13px]">
+                  <span className="flex-1 text-foreground">
+                    {p}
+                    <span className="ml-1.5 text-[11px] text-muted">{PERFORMANCE_NOTES[p]}</span>
+                  </span>
+                  <span className="w-8 text-right tabular-nums text-muted">
+                    {performance.counts[p]}
+                  </span>
+                  <span className="w-10 text-right font-semibold tabular-nums text-foreground/70">
+                    {Math.round((performance.counts[p] / performance.total) * 100)}%
+                  </span>
+                </div>
+              ))}
+            </div>
+            {performance.counts["激走"] > 0 && (
+              <p className="mt-2 text-[11px] text-muted">
+                激走{performance.counts["激走"]}回のうち、3着以内(馬券圏内)は
+                {performance.bigRunPlaceCount}回
+              </p>
+            )}
+          </>
         )}
       </div>
 

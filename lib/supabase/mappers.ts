@@ -20,12 +20,19 @@ export interface ObservationRow {
   memo: string | null;
 }
 
-export interface ResultRow {
+// 書き込み用。finish_position / popularity は自動判定(DB側)だけが書くので送らない。
+// 送らない列は upsert で上書きされず、着順の区分が変わったときはDBのトリガーが finish_position を消す。
+export interface ResultWriteRow {
   id: string;
   race_id: string;
   horse_no: number;
   finish: Result["finish"];
   odds_band: Result["oddsBand"];
+}
+
+export interface ResultRow extends ResultWriteRow {
+  finish_position: number | null;
+  popularity: number | null;
 }
 
 export function raceFromRow(row: RaceRow): Race {
@@ -82,10 +89,12 @@ export function resultFromRow(row: ResultRow): Result {
     horseNo: row.horse_no,
     finish: row.finish,
     oddsBand: row.odds_band,
+    finishPosition: row.finish_position ?? null,
+    popularity: row.popularity ?? null,
   };
 }
 
-export function resultToRow(result: Result): ResultRow {
+export function resultToRow(result: Result): ResultWriteRow {
   return {
     id: result.id,
     race_id: result.raceId,

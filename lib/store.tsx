@@ -24,6 +24,12 @@ import {
 } from "@/lib/supabase/mappers";
 import { createClient } from "@/lib/supabase/client";
 import { randomId } from "@/lib/id";
+import {
+  PERFORMANCES,
+  classifyPerformance,
+  finishCategory,
+  type Performance,
+} from "@/lib/performance";
 import type { ObservationField } from "@/lib/observationFields";
 import { getWakuNumber } from "@/lib/waku";
 import type {
@@ -60,6 +66,14 @@ export interface OddsBandStat {
   count: number;
   placeCount: number;
   placeRate: number; // 0-100
+}
+
+// ◎の馬が人気と比べてどれだけ走ったか。着順と人気がわかる結果(自動判定)だけが対象。
+export interface PerformanceStats {
+  counts: Record<Performance, number>;
+  total: number;
+  outperformRate: number; // 人気より上の着順(激走+好走)の割合 0-100
+  bigRunPlaceCount: number; // 激走のうち3着以内に入った数(馬券になった激走)
 }
 
 export interface OverallStats {
@@ -121,6 +135,7 @@ interface StoreContextValue {
   getOverallStats: () => OverallStats;
   getFinishBreakdown: () => FinishBreakdown;
   getOddsBandBreakdown: () => OddsBandStat[];
+  getPerformanceStats: () => PerformanceStats;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -463,10 +478,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (raceId: string, horseNo: number, finish: FinishPosition, oddsBand: OddsBand | null) => {
       const id = resultId(raceId, horseNo);
 
-      const next: Result = { id, raceId, horseNo, finish, oddsBand };
-      setResults((prev) =>
-        prev.some((r) => r.id === id) ? prev.map((r) => (r.id === id ? next : r)) : [...prev, next]
-      );
+      // 自動判定で入った人気・確定着順は引き継ぐ。ただし着順の区分を変えたら確定着順は
+      // 食い違うので消す(DBのトリガー results_set_source と同じ扱い)。
+      setResults((prev) => {
+        const current = prev.find((r) => r.id === id);
+        const keepPosition =
+          current?.finishPosition != null && finishCategory(current.finishPosition) === finish;
+        const next: Result = {
+          id,
+          raceId,
+          horseNo,
+          finish,
+          oddsBand,
+          finishPosition: keepPosition ? current!.finishPosition : null,
+          popularity: current?.popularity ?? null,
+        };
+        return current ? prev.map((r) => (r.id === id ? next : r)) : [...prev, next];
+      });
 
       enqueueWrite(
         id,
@@ -588,6 +616,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
   }, [getPrimaryPicksWithResults]);
 
+  const getPerformanceStats = useCallback((): PerformanceStats => {
+    const counts = Object.fromEntries(PERFORMANCES.map((p) => [p, 0])) as Record<
+      Performance,
+      number
+    >;
+    let bigRunPlaceCount = 0;
+    for (const { result } of getPrimaryPicksWithResults()) {
+      const performance = classifyPerformance(result);
+      if (!performance) continue;
+      counts[performance] += 1;
+      if (performance === "激走" && result.finishPosition! <= 3) bigRunPlaceCount += 1;
+    }
+    const total = PERFORMANCES.reduce((sum, p) => sum + counts[p], 0);
+    return {
+      counts,
+      total,
+      outperformRate: total === 0 ? 0 : ((counts["激走"] + counts["好走"]) / total) * 100,
+      bigRunPlaceCount,
+    };
+  }, [getPrimaryPicksWithResults]);
+
   const value = useMemo<StoreContextValue>(
     () => ({
       races,
@@ -607,6 +656,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       getOverallStats,
       getFinishBreakdown,
       getOddsBandBreakdown,
+      getPerformanceStats,
     }),
     [
       races,
@@ -626,6 +676,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       getOverallStats,
       getFinishBreakdown,
       getOddsBandBreakdown,
+      getPerformanceStats,
     ]
   );
 
