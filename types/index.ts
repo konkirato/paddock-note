@@ -7,18 +7,22 @@ export interface Race {
   date: string; // ISO日付、例: "2026-07-24"
   raceNo: number; // レース番号(1〜12)
   heads: number; // 頭数(5〜18)
+  // JRAから取り込んだレース(race_master)を選んだときの紐付け。手入力のレースは null。
+  // 紐付いたレースは、着順が確定すると結果が自動で入る。
+  masterRaceId?: string | null;
 }
 
-// 1頭ぶんの観察。馬名は扱わず、馬番と枠番(帽子色)で馬を識別する。
+// 総合の印をつけるとき、どこに注目して評価したか(任意・複数可)。
+export type FocusPoint = "body" | "demeanor" | "movement"; // 馬体・気配・動き
+
+// 1頭ぶんの観察。馬は馬番と枠番(帽子色)で識別する(馬名はJRAから選んだレースでだけ表示)。
 export interface Observation {
   id: string; // `${raceId}:${horseNo}`
   raceId: string;
   horseNo: number; // 馬番
   waku: number; // 枠番(1〜8)。lib/waku.ts の getWakuNumber で算出。
   overall: MarkValue | null; // 総合
-  body: MarkValue | null; // 馬体
-  demeanor: MarkValue | null; // 気配
-  movement: MarkValue | null; // 動き
+  focus: FocusPoint[]; // 注目ポイント
   memo?: string; // ひとことメモ(任意)
 }
 

@@ -7,6 +7,7 @@ export interface RaceRow {
   date: string;
   race_no: number;
   heads: number;
+  master_race_id: string | null;
 }
 
 export interface ObservationRow {
@@ -14,9 +15,7 @@ export interface ObservationRow {
   race_id: string;
   horse_no: number;
   overall: Observation["overall"];
-  body: Observation["body"];
-  demeanor: Observation["demeanor"];
-  movement: Observation["movement"];
+  focus: Observation["focus"];
   memo: string | null;
 }
 
@@ -42,6 +41,7 @@ export function raceFromRow(row: RaceRow): Race {
     date: row.date,
     raceNo: row.race_no,
     heads: row.heads,
+    masterRaceId: row.master_race_id ?? null,
   };
 }
 
@@ -52,6 +52,7 @@ export function raceToRow(race: Race): RaceRow {
     date: race.date,
     race_no: race.raceNo,
     heads: race.heads,
+    master_race_id: race.masterRaceId ?? null,
   };
 }
 
@@ -62,9 +63,7 @@ export function observationFromRow(row: ObservationRow, heads: number): Observat
     horseNo: row.horse_no,
     waku: getWakuNumber(row.horse_no, heads),
     overall: row.overall,
-    body: row.body,
-    demeanor: row.demeanor,
-    movement: row.movement,
+    focus: row.focus ?? [],
     memo: row.memo ?? undefined,
   };
 }
@@ -75,9 +74,7 @@ export function observationToRow(observation: Observation): ObservationRow {
     race_id: observation.raceId,
     horse_no: observation.horseNo,
     overall: observation.overall,
-    body: observation.body,
-    demeanor: observation.demeanor,
-    movement: observation.movement,
+    focus: observation.focus,
     memo: observation.memo ?? null,
   };
 }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { GuestBanner } from "@/components/GuestBanner";
 import { RaceCard } from "@/components/RaceCard";
 import { SummaryCard } from "@/components/SummaryCard";
+import { SoonRaces } from "@/components/SoonRaces";
 import { sortRacesDesc } from "@/lib/raceOptions";
 import { useStore } from "@/lib/store";
 
@@ -24,6 +25,8 @@ export default function HomePage() {
 
       <GuestBanner />
 
+      <SoonRaces />
+
       <SummaryCard stats={stats} />
 
       <div className="mb-2 mt-4 flex items-center justify-between px-1.5">
@@ -42,9 +45,9 @@ export default function HomePage() {
 
       <Link
         href="/races/new"
-        className="sticky bottom-3 mt-4 flex h-[52px] w-full items-center justify-center rounded-[13px] bg-accent text-base font-semibold text-accent-foreground shadow-lg"
+        className="mt-4 flex h-11 w-full items-center justify-center rounded-[13px] border border-border bg-card text-sm font-semibold text-muted"
       >
-        ＋ 新規レース
+        ＋ 一覧にないレースを手入力で追加
       </Link>
     </main>
   );

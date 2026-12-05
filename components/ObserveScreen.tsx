@@ -4,56 +4,49 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 
-import type { MarksByField } from "@/components/HorseRow";
 import { ObservationList, type HorseListItem } from "@/components/ObservationList";
+import { OddsRevealBar } from "@/components/OddsRevealBar";
 import { useClickOutside } from "@/hooks/useClickOutside";
-import { computeOverallMarks } from "@/lib/observationScore";
-import type { ObservationField } from "@/lib/observationFields";
+import { useRaceEntries } from "@/lib/raceEntries";
 import { useStore } from "@/lib/store";
 import { getWakuColor, getWakuNumber } from "@/lib/waku";
-import type { MarkValue } from "@/types";
-
-type SubField = "body" | "demeanor" | "movement";
+import type { FocusPoint, MarkValue } from "@/types";
 
 interface ObserveScreenProps {
   raceId: string;
 }
 
-interface OpenCell {
-  horseNo: number;
-  field: ObservationField["key"];
-}
-
 export function ObserveScreen({ raceId }: ObserveScreenProps) {
   const router = useRouter();
-  const { getRace, getMark, setObservationFields, getRaceProgress } = useStore();
+  const { getRace, getObservation, setOverall, toggleFocus } = useStore();
   const race = getRace(raceId);
+  const entries = useRaceEntries(race?.masterRaceId);
+  const [showOdds, setShowOdds] = useShowOdds(raceId);
 
   const horses: HorseListItem[] = useMemo(() => {
     if (!race) return [];
     return Array.from({ length: race.heads }, (_, i) => {
       const horseNo = i + 1;
-      const waku = getWakuNumber(horseNo, race.heads);
-      return { horseNo, wakuColor: getWakuColor(waku) };
-    });
-  }, [race]);
-
-  const marksByHorseNo = useMemo(() => {
-    const map: Record<number, MarksByField> = {};
-    for (const horse of horses) {
-      map[horse.horseNo] = {
-        overall: getMark(raceId, horse.horseNo, "overall"),
-        body: getMark(raceId, horse.horseNo, "body"),
-        demeanor: getMark(raceId, horse.horseNo, "demeanor"),
-        movement: getMark(raceId, horse.horseNo, "movement"),
+      const observation = getObservation(raceId, horseNo);
+      const entry = entries.byHorseNo.get(horseNo);
+      return {
+        horseNo,
+        wakuColor: getWakuColor(getWakuNumber(horseNo, race.heads)),
+        horseName: entry?.horseName ?? null,
+        scratched: entry?.scratched ?? false,
+        odds:
+          showOdds && entry
+            ? { winOdds: entry.winOdds, popularity: entry.popularity }
+            : null,
+        overall: observation?.overall ?? null,
+        focus: observation?.focus ?? [],
       };
-    }
-    return map;
-  }, [horses, getMark, raceId]);
+    });
+  }, [race, raceId, entries, showOdds, getObservation]);
 
-  const [openCell, setOpenCell] = useState<OpenCell | null>(null);
+  const [openHorseNo, setOpenHorseNo] = useState<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  useClickOutside(listRef, () => setOpenCell(null), openCell !== null);
+  useClickOutside(listRef, () => setOpenHorseNo(null), openHorseNo !== null);
 
   if (!race) {
     return (
@@ -66,59 +59,24 @@ export function ObserveScreen({ raceId }: ObserveScreenProps) {
     );
   }
 
-  const progress = getRaceProgress(raceId);
+  // 取消・除外の馬は評価しないので、分母からも外す。
+  const runners = horses.filter((h) => !h.scratched);
+  const progress = {
+    done: runners.filter((h) => h.overall != null).length,
+    total: runners.length,
+  };
 
-  // 馬体・気配・動きのいずれかが変わるたび、レース内の全馬の総合(◎○△×)を
-  // 自動採点し直して保存する。総合そのものは手入力させない(readOnly)。
-  // 変更した馬については、手入力したフィールドと自動計算した総合を1回の
-  // setObservationFields 呼び出しにまとめる(同じ行への書き込みを2回に
-  // 分けると非同期の書き込みが競合し、DBの一意制約エラーになるため)。
-  function recomputeOverall(
-    changedHorseNo: number,
-    changedField: SubField,
-    changedMark: MarkValue | null
-  ) {
-    const updated = horses.map((h) => {
-      const marks = marksByHorseNo[h.horseNo];
-      const base = {
-        horseNo: h.horseNo,
-        body: marks.body,
-        demeanor: marks.demeanor,
-        movement: marks.movement,
-      };
-      return h.horseNo === changedHorseNo ? { ...base, [changedField]: changedMark } : base;
-    });
-
-    const computed = computeOverallMarks(updated);
-    for (const h of horses) {
-      const nextOverall = computed[h.horseNo] ?? null;
-      const currentOverall = marksByHorseNo[h.horseNo].overall;
-      const isChangedHorse = h.horseNo === changedHorseNo;
-
-      if (isChangedHorse) {
-        setObservationFields(raceId, h.horseNo, { [changedField]: changedMark, overall: nextOverall });
-      } else if (nextOverall !== currentOverall) {
-        setObservationFields(raceId, h.horseNo, { overall: nextOverall });
-      }
-    }
+  function handleOpenOverall(horseNo: number) {
+    setOpenHorseNo((prev) => (prev === horseNo ? null : horseNo));
   }
 
-  function handleOpenField(horseNo: number, field: ObservationField["key"]) {
-    if (field === "overall") return;
-    setOpenCell((prev) =>
-      prev && prev.horseNo === horseNo && prev.field === field ? null : { horseNo, field }
-    );
+  function handleSetOverall(horseNo: number, mark: MarkValue | null) {
+    setOpenHorseNo(null);
+    setOverall(raceId, horseNo, mark);
   }
 
-  function handleClearField(horseNo: number, field: ObservationField["key"]) {
-    if (field === "overall") return;
-    recomputeOverall(horseNo, field, null);
-  }
-
-  function handleSelectMark(horseNo: number, field: ObservationField["key"], mark: MarkValue) {
-    if (field === "overall") return;
-    setOpenCell(null);
-    recomputeOverall(horseNo, field, mark);
+  function handleToggleFocus(horseNo: number, point: FocusPoint) {
+    toggleFocus(raceId, horseNo, point);
   }
 
   return (
@@ -143,7 +101,7 @@ export function ObserveScreen({ raceId }: ObserveScreenProps) {
         </div>
         <div className="shrink-0 text-right">
           <p className="text-xl font-bold text-foreground">
-            {progress.done}/{race.heads}頭
+            {progress.done}/{progress.total}頭
           </p>
           <Link
             href={`/races/${raceId}/result`}
@@ -154,14 +112,22 @@ export function ObserveScreen({ raceId }: ObserveScreenProps) {
         </div>
       </header>
 
+      {race.masterRaceId && (
+        <OddsRevealBar
+          shown={showOdds}
+          onToggle={() => setShowOdds(!showOdds)}
+          oddsFetchedAt={entries.oddsFetchedAt}
+          oddsFinal={entries.oddsFinal}
+        />
+      )}
+
       <div ref={listRef}>
         <ObservationList
           horses={horses}
-          marksByHorseNo={marksByHorseNo}
-          openCell={openCell}
-          onOpenField={handleOpenField}
-          onClearField={handleClearField}
-          onSelectMark={handleSelectMark}
+          openHorseNo={openHorseNo}
+          onOpenOverall={handleOpenOverall}
+          onSetOverall={handleSetOverall}
+          onToggleFocus={handleToggleFocus}
         />
       </div>
 
@@ -178,4 +144,19 @@ export function ObserveScreen({ raceId }: ObserveScreenProps) {
       </div>
     </main>
   );
+}
+
+// オッズ・人気を表示中かどうか。レースごとに端末へ覚えておき、一度見たら開き直しても表示のままにする。
+function useShowOdds(raceId: string): [boolean, (shown: boolean) => void] {
+  const key = `paddock-note:show-odds:${raceId}`;
+  const [shown, setShown] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return window.localStorage.getItem(key) === "1";
+  });
+  function update(next: boolean) {
+    setShown(next);
+    if (next) window.localStorage.setItem(key, "1");
+    else window.localStorage.removeItem(key);
+  }
+  return [shown, update];
 }

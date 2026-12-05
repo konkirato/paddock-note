@@ -1,24 +1,38 @@
 import { ObservationCell } from "@/components/ObservationCell";
-import { OBSERVATION_FIELDS, type ObservationField } from "@/lib/observationFields";
+import { FOCUS_POINTS } from "@/lib/observationFields";
 import type { WakuColorTokens } from "@/lib/theme";
-import type { MarkValue } from "@/types";
-
-export type MarksByField = Record<ObservationField["key"], MarkValue | null>;
+import type { FocusPoint, MarkValue } from "@/types";
 
 interface HorseRowProps {
   horseNo: number;
   wakuColor: WakuColorTokens;
-  marks: MarksByField;
-  onOpenField: (field: ObservationField["key"]) => void;
-  onClearField: (field: ObservationField["key"]) => void;
+  horseName: string | null; // 手入力のレースは null
+  scratched: boolean;
+  // 表示中のときだけ渡す(隠しているときは null)
+  odds: { winOdds: number | null; popularity: number | null } | null;
+  overall: MarkValue | null;
+  focus: FocusPoint[];
+  isOpen: boolean;
+  onOpenOverall: () => void;
+  onClearOverall: () => void;
+  onToggleFocus: (point: FocusPoint) => void;
 }
 
-const INPUT_FIELDS = OBSERVATION_FIELDS.filter((field) => !field.readOnly);
-const OVERALL_FIELD = OBSERVATION_FIELDS.find((field) => field.readOnly)!;
-
-export function HorseRow({ horseNo, wakuColor, marks, onOpenField, onClearField }: HorseRowProps) {
+export function HorseRow({
+  horseNo,
+  wakuColor,
+  horseName,
+  scratched,
+  odds,
+  overall,
+  focus,
+  isOpen,
+  onOpenOverall,
+  onClearOverall,
+  onToggleFocus,
+}: HorseRowProps) {
   return (
-    <div className="flex items-center gap-2 px-3 py-2">
+    <div className={`flex items-center gap-2.5 px-3 py-2 ${scratched ? "opacity-45" : ""}`}>
       <div
         className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-md text-sm font-bold"
         style={{
@@ -29,26 +43,67 @@ export function HorseRow({ horseNo, wakuColor, marks, onOpenField, onClearField 
       >
         {horseNo}
       </div>
-      <div className="flex flex-1 items-center gap-1.5">
-        {INPUT_FIELDS.map((field) => (
-          <ObservationCell
-            key={field.key}
-            mark={marks[field.key]}
-            size={field.size}
-            readOnly={field.readOnly}
-            onOpen={() => onOpenField(field.key)}
-            onClear={() => onClearField(field.key)}
-          />
-        ))}
+
+      <div className="min-w-0 flex-1">
+        {horseName && (
+          <div className="flex items-baseline gap-2">
+            <p className="min-w-0 flex-1 truncate text-[15px] font-semibold text-foreground">
+              {horseName}
+              {scratched && <span className="ml-1.5 text-xs font-normal text-muted">取消</span>}
+            </p>
+            {odds && !scratched && <OddsLabel {...odds} />}
+          </div>
+        )}
+        {!scratched && (
+          <div className={`flex gap-1 ${horseName ? "mt-1" : ""}`}>
+            {FOCUS_POINTS.map((point) => {
+              const on = focus.includes(point.key);
+              return (
+                <button
+                  key={point.key}
+                  type="button"
+                  onClick={() => onToggleFocus(point.key)}
+                  aria-pressed={on}
+                  className={`h-8 touch-manipulation rounded-full border px-3 text-xs ${
+                    on
+                      ? "border-accent bg-accent font-semibold text-accent-foreground"
+                      : "border-border text-muted"
+                  }`}
+                >
+                  {point.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
-      <div className="h-9 w-px shrink-0 bg-border" />
-      <ObservationCell
-        mark={marks[OVERALL_FIELD.key]}
-        size={OVERALL_FIELD.size}
-        readOnly
-        onOpen={() => {}}
-        onClear={() => {}}
-      />
+
+      {scratched ? (
+        <span className="w-12 shrink-0 text-center text-xs text-muted">取消</span>
+      ) : (
+        <ObservationCell
+          mark={overall}
+          isOpen={isOpen}
+          onOpen={onOpenOverall}
+          onClear={onClearOverall}
+        />
+      )}
     </div>
+  );
+}
+
+// 「3.4倍 2人気」。上位人気(1〜3番人気)は目立たせる。
+function OddsLabel({ winOdds, popularity }: { winOdds: number | null; popularity: number | null }) {
+  if (winOdds == null && popularity == null) {
+    return <span className="shrink-0 text-xs text-muted">-</span>;
+  }
+  const top = popularity != null && popularity <= 3;
+  return (
+    <span className="shrink-0 text-xs tabular-nums text-muted">
+      {winOdds != null && <span>{winOdds.toFixed(1)}倍</span>}
+      {popularity != null && (
+        <span className={`ml-1 ${top ? "font-bold text-foreground" : ""}`}>{popularity}人気</span>
+      )}
+    </span>
   );
 }

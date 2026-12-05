@@ -30,10 +30,10 @@ import {
   finishCategory,
   type Performance,
 } from "@/lib/performance";
-import type { ObservationField } from "@/lib/observationFields";
 import { getWakuNumber } from "@/lib/waku";
 import type {
   FinishPosition,
+  FocusPoint,
   MarkValue,
   Observation,
   OddsBand,
@@ -81,7 +81,7 @@ export interface OverallStats {
   resultedRaceCount: number; // うち結果入力済みのレース数
   winRate: number; // 単勝率 0-100
   placeRate: number; // 複勝率 0-100
-  observedHorseCount: number; // 総合に印をつけた頭数の合計
+  observedHorseCount: number; // 評価の印をつけた頭数の合計
   estimatedReturnRate: number | null; // 概算単勝回収率 0-100、対象レースが無ければnull
 }
 
@@ -105,21 +105,11 @@ interface StoreContextValue {
   // レース本体と、そのレースの観察・結果データをすべて削除する。
   deleteRace: (raceId: string) => void;
 
-  getMark: (raceId: string, horseNo: number, field: ObservationField["key"]) => MarkValue | null;
-  setMark: (
-    raceId: string,
-    horseNo: number,
-    field: ObservationField["key"],
-    mark: MarkValue
-  ) => void;
-  clearMark: (raceId: string, horseNo: number, field: ObservationField["key"]) => void;
-  // 複数フィールド(手入力した項目+自動計算した総合など)を1回の更新にまとめて
-  // 保存する。総合の自動再計算はこちらを使い、リクエスト数を抑える。
-  setObservationFields: (
-    raceId: string,
-    horseNo: number,
-    patch: Partial<Pick<Observation, "overall" | "body" | "demeanor" | "movement">>
-  ) => void;
+  getObservation: (raceId: string, horseNo: number) => Observation | undefined;
+  // 評価の印をつける(null で消す)。
+  setOverall: (raceId: string, horseNo: number, mark: MarkValue | null) => void;
+  // 注目ポイントを付け外しする。
+  toggleFocus: (raceId: string, horseNo: number, point: FocusPoint) => void;
   getRaceProgress: (raceId: string) => RaceProgress;
   getObservationsForRace: (raceId: string) => Observation[];
 
@@ -148,6 +138,13 @@ function resultId(raceId: string, horseNo: number) {
   return `${raceId}:${horseNo}`;
 }
 
+// レースの本命(統計の対象)。◎は何頭でもつけられるため、馬番がいちばん小さい◎の馬にする。
+function findPrimary(observations: Observation[], raceId: string): Observation | undefined {
+  return observations
+    .filter((o) => o.raceId === raceId && o.overall === "◎")
+    .sort((a, b) => a.horseNo - b.horseNo)[0];
+}
+
 export function StoreProvider({ children }: { children: ReactNode }) {
   const supabase = useMemo(() => createClient(), []);
   const [races, setRacesState] = useState<Race[]>([]);
@@ -156,7 +153,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
 
   // React の setState は更新関数を必ず同期的に評価するとは限らないため、
-  // 同一イベント内で連続してマークを更新する(総合の自動再計算)場合に前の
+  // 同一イベント内で連続して同じ馬を更新する(印と注目ポイントを素早く押す)場合に前の
   // 更新結果を見落とすことがある。ref に最新値を持たせ、更新関数は常に
   // ref を起点に計算することで、呼び出し直後から確実に最新値を参照できる。
   const racesRef = useRef<Race[]>([]);
@@ -387,43 +384,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [observations]
   );
 
-  const getMark = useCallback(
-    (raceId: string, horseNo: number, field: ObservationField["key"]) => {
-      const record = observations.find((o) => o.id === observationId(raceId, horseNo));
-      return record ? record[field] : null;
-    },
+  const getObservation = useCallback(
+    (raceId: string, horseNo: number) =>
+      observations.find((o) => o.id === observationId(raceId, horseNo)),
     [observations]
   );
 
-  const setObservationFields = useCallback(
-    (
-      raceId: string,
-      horseNo: number,
-      patch: Partial<Pick<Observation, "overall" | "body" | "demeanor" | "movement">>
-    ) => {
+  // 1頭ぶんの観察を書き換えて保存する。update は ref の最新値を受け取る
+  // (同じ馬を素早く続けて操作しても、前の操作の結果を見落とさない)。
+  const updateObservation = useCallback(
+    (raceId: string, horseNo: number, update: (current: Observation) => Observation) => {
       const race = races.find((r) => r.id === raceId);
       if (!race) return;
       const id = observationId(raceId, horseNo);
 
-      // 次の値は setObservations の更新関数の中で、ref の最新値を起点に確定させる。
-      // 同じ馬に対して同一イベント内で連続して更新する(総合の自動再計算)ことが
-      // あるため、外側のクロージャの observations を参照すると前の呼び出しの結果を
-      // 見落として上書き・重複を起こす。
       setObservations((prev) => {
         const previous = prev.find((o) => o.id === id);
-        const next: Observation = previous
-          ? { ...previous, ...patch }
-          : {
-              id,
-              raceId,
-              horseNo,
-              waku: getWakuNumber(horseNo, race.heads),
-              overall: null,
-              body: null,
-              demeanor: null,
-              movement: null,
-              ...patch,
-            };
+        const next = update(
+          previous ?? {
+            id,
+            raceId,
+            horseNo,
+            waku: getWakuNumber(horseNo, race.heads),
+            overall: null,
+            focus: [],
+          }
+        );
         return previous ? prev.map((o) => (o.id === id ? next : o)) : [...prev, next];
       });
 
@@ -447,16 +433,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [races, supabase, setObservations, enqueueWrite, restoreObservation]
   );
 
-  const setMark = useCallback(
-    (raceId: string, horseNo: number, field: ObservationField["key"], mark: MarkValue) =>
-      setObservationFields(raceId, horseNo, { [field]: mark }),
-    [setObservationFields]
+  const setOverall = useCallback(
+    (raceId: string, horseNo: number, mark: MarkValue | null) =>
+      updateObservation(raceId, horseNo, (o) => ({ ...o, overall: mark })),
+    [updateObservation]
   );
 
-  const clearMark = useCallback(
-    (raceId: string, horseNo: number, field: ObservationField["key"]) =>
-      setObservationFields(raceId, horseNo, { [field]: null }),
-    [setObservationFields]
+  const toggleFocus = useCallback(
+    (raceId: string, horseNo: number, point: FocusPoint) =>
+      updateObservation(raceId, horseNo, (o) => ({
+        ...o,
+        focus: o.focus.includes(point)
+          ? o.focus.filter((p) => p !== point)
+          : [...o.focus, point],
+      })),
+    [updateObservation]
   );
 
   const getRaceProgress = useCallback(
@@ -518,7 +509,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const getRaceSummary = useCallback(
     (raceId: string): RaceSummary => {
       const race = races.find((r) => r.id === raceId);
-      const primary = observations.find((o) => o.raceId === raceId && o.overall === "◎");
+      const primary = findPrimary(observations, raceId);
       if (!race || !primary) {
         return { primaryHorseNo: null, waku: null, status: "none", hitLabel: null };
       }
@@ -544,7 +535,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const getPrimaryPicksWithResults = useCallback(() => {
     return races
       .map((race) => {
-        const primary = observations.find((o) => o.raceId === race.id && o.overall === "◎");
+        const primary = findPrimary(observations, race.id);
         if (!primary) return null;
         const result = results.find(
           (r) => r.raceId === race.id && r.horseNo === primary.horseNo
@@ -644,10 +635,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       addRace,
       updateRace,
       deleteRace,
-      getMark,
-      setMark,
-      clearMark,
-      setObservationFields,
+      getObservation,
+      setOverall,
+      toggleFocus,
       getRaceProgress,
       getObservationsForRace,
       getResult,
@@ -664,10 +654,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       updateRace,
       deleteRace,
       addRace,
-      getMark,
-      setMark,
-      clearMark,
-      setObservationFields,
+      getObservation,
+      setOverall,
+      toggleFocus,
       getRaceProgress,
       getObservationsForRace,
       getResult,

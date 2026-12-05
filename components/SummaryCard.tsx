@@ -8,7 +8,7 @@ export function SummaryCard({ stats }: SummaryCardProps) {
   return (
     <div className="rounded-[14px] bg-accent px-4 py-4 text-accent-foreground">
       <p className="mb-3 text-xs text-accent-foreground/60">
-        観察成績(総合◎・結果入力済み{stats.resultedRaceCount}レース)
+        観察成績(評価◎・結果入力済み{stats.resultedRaceCount}レース)
       </p>
       <div className="flex gap-2">
         <Stat value={`${Math.round(stats.placeRate)}`} suffix="%" label="複勝率" />

@@ -9,6 +9,8 @@
 //   5. 前売り   枠順確定済みで発走が先のレースのオッズ(2時間ごと、夜間は6時間ごと)
 // 結果は直前情報より先に処理するが、更新が必要な直前情報のレース数ぶん(最大6件)は
 // 結果に使わずに残す。たまった結果は次の回以降に回る。
+import { jstDate } from "@/lib/jst";
+
 import { RequestBudgetExceeded, type JraFetcher } from "./fetcher";
 import {
   parseCard,
@@ -151,12 +153,7 @@ export interface IngestReport {
   errors: string[];
 }
 
-// 日本時間の日付(YYYY-MM-DD)。サーバーのタイムゾーンに依存しない。
-export function jstDate(at: Date, addDays = 0): string {
-  return new Date(at.getTime() + 9 * 60 * MINUTE + addDays * 24 * 60 * MINUTE)
-    .toISOString()
-    .slice(0, 10);
-}
+export { jstDate };
 
 export function jstTimestamp(date: string, hhmm: string): string {
   return `${date}T${hhmm}:00+09:00`;

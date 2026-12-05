@@ -39,7 +39,7 @@ export default function StatsPage() {
 
       <div className="mb-3.5 rounded-[14px] border border-border bg-card p-4">
         <p className="mb-2 text-xs text-muted">
-          総合◎の成績(結果入力済み{stats.resultedRaceCount}レース)
+          評価◎の成績(結果入力済み{stats.resultedRaceCount}レース)
         </p>
         <div className="py-1 text-center">
           <div className="text-[52px] font-bold leading-none tabular-nums text-foreground">

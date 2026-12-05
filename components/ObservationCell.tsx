@@ -5,46 +5,31 @@ import type { MarkValue } from "@/types";
 
 interface ObservationCellProps {
   mark: MarkValue | null;
-  size: "lg" | "md";
-  readOnly?: boolean;
+  isOpen: boolean;
   onOpen: () => void;
   onClear: () => void;
 }
 
-const SIZE_CLASSES: Record<ObservationCellProps["size"], string> = {
-  lg: "h-12 w-12 text-lg",
-  md: "h-11 w-11 text-base",
-};
-
-export function ObservationCell({ mark, size, readOnly, onOpen, onClear }: ObservationCellProps) {
+// 評価の印のボタン。タップで印の選択を開き、長押しで印を消す。
+export function ObservationCell({ mark, isOpen, onOpen, onClear }: ObservationCellProps) {
   const longPress = useLongPress({
     onLongPress: onClear,
     onClick: onOpen,
   });
 
-  const hasMark = mark !== null;
-  const markClasses = hasMark
-    ? "border-accent bg-accent text-accent-foreground"
-    : "border-border bg-card text-foreground";
-
-  if (readOnly) {
-    const readOnlyClasses = hasMark
-      ? "border-foreground/25 bg-foreground/5 text-foreground"
-      : "border-muted/40 text-muted";
-    return (
-      <div
-        className={`flex shrink-0 items-center justify-center rounded-full border-2 border-dashed font-bold ${SIZE_CLASSES[size]} ${readOnlyClasses}`}
-      >
-        {mark ?? "―"}
-      </div>
-    );
-  }
+  const classes =
+    mark !== null
+      ? "border-accent bg-accent text-accent-foreground"
+      : isOpen
+        ? "border-accent bg-card text-foreground"
+        : "border-border bg-card text-foreground";
 
   return (
     <button
       type="button"
       {...longPress}
-      className={`shrink-0 touch-manipulation select-none rounded-lg border font-bold ${SIZE_CLASSES[size]} ${markClasses}`}
+      aria-label="評価"
+      className={`h-12 w-12 shrink-0 touch-manipulation select-none rounded-lg border-2 text-xl font-bold ${classes}`}
     >
       {mark ?? ""}
     </button>

@@ -53,24 +53,36 @@ export function EditRaceScreen({ raceId }: EditRaceScreenProps) {
         <p className="mt-0.5 text-base font-bold text-foreground">レース情報を編集</p>
       </header>
 
-      <RaceFieldsForm
-        track={track}
-        onTrackChange={setTrack}
-        date={date}
-        onDateChange={setDate}
-        raceNo={raceNo}
-        onRaceNoChange={setRaceNo}
-        heads={heads}
-        onHeadsChange={setHeads}
-        onSubmit={handleSubmit}
-        submitLabel="保存する"
-      >
-        {heads < race.heads && (
-          <p className="text-xs text-muted">
-            頭数を{race.heads}頭から{heads}頭に減らすと、{heads + 1}〜{race.heads}番の観察・結果データは削除されます。
+      {race.masterRaceId ? (
+        <div className="rounded-[14px] border border-border bg-card px-3.5 py-3">
+          <p className="text-[15px] font-semibold text-foreground">
+            {race.track} {race.raceNo}R
+            <span className="ml-1.5 text-xs font-normal text-muted">{race.date}</span>
           </p>
-        )}
-      </RaceFieldsForm>
+          <p className="mt-1 text-xs text-muted">
+            JRAの出馬表から選んだレースです。レース情報はJRAの発表どおりに入るため変更できません。
+          </p>
+        </div>
+      ) : (
+        <RaceFieldsForm
+          track={track}
+          onTrackChange={setTrack}
+          date={date}
+          onDateChange={setDate}
+          raceNo={raceNo}
+          onRaceNoChange={setRaceNo}
+          heads={heads}
+          onHeadsChange={setHeads}
+          onSubmit={handleSubmit}
+          submitLabel="保存する"
+        >
+          {heads < race.heads && (
+            <p className="text-xs text-muted">
+              頭数を{race.heads}頭から{heads}頭に減らすと、{heads + 1}〜{race.heads}番の観察・結果データは削除されます。
+            </p>
+          )}
+        </RaceFieldsForm>
+      )}
 
       {confirmingDelete ? (
         <div className="mt-4 flex flex-col gap-2 rounded-[14px] border border-red-200 bg-red-50 p-3.5">
