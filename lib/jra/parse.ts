@@ -125,8 +125,9 @@ export function parseCardMenu(html: string): MeetingLink[] {
 }
 
 // レース結果 開催選択(pw01sli00) → 開催日ごとの結果一覧へのリンク
+// (開催当日の分は pw01srl00…、過去の分は pw01srl10…)
 export function parseResultMenu(html: string): MeetingLink[] {
-  return uniqueMeetings(html, /pw01srl10\d+\/[0-9A-F]{2}/g);
+  return uniqueMeetings(html, /pw01srl\d+\/[0-9A-F]{2}/g);
 }
 
 function uniqueMeetings(html: string, pattern: RegExp): MeetingLink[] {

@@ -30,11 +30,14 @@ function toIsoDate(yyyymmdd: string): string {
   return `${yyyymmdd.slice(0, 4)}-${yyyymmdd.slice(4, 6)}-${yyyymmdd.slice(6, 8)}`;
 }
 
-// 開催日単位のページ(出馬表のレース一覧 pw01drl00…, 結果のレース一覧 pw01srl10…)
-const MEETING_CNAME = /^pw01(?:drl00|srl10)(\d{2})\d{4}(\d{2})(\d{2})(\d{8})\/[0-9A-F]{2}$/;
+// ページ種別の後ろの2桁は状態で変わる。結果の一覧とページは、開催当日は srl00 / sde01、
+// 過去の開催は srl10 / sde10 だった。どれも受け付ける。
 
-// レース単位のページ(出馬表 pw01dde01…, 結果 pw01sde10…)
-const RACE_CNAME = /^pw01(?:dde01|sde10)(\d{2})\d{4}(\d{2})(\d{2})(\d{2})(\d{8})\/[0-9A-F]{2}$/;
+// 開催日単位のページ(出馬表のレース一覧 pw01drl00…, 結果のレース一覧 pw01srl00…/pw01srl10…)
+const MEETING_CNAME = /^pw01(?:drl|srl)\d{2}(\d{2})\d{4}(\d{2})(\d{2})(\d{8})\/[0-9A-F]{2}$/;
+
+// レース単位のページ(出馬表 pw01dde01…, 結果 pw01sde01…/pw01sde10…)
+const RACE_CNAME = /^pw01(?:dde|sde)\d{2}(\d{2})\d{4}(\d{2})(\d{2})(\d{2})(\d{8})\/[0-9A-F]{2}$/;
 
 export function parseMeetingCname(cname: string): MeetingKey | null {
   const m = MEETING_CNAME.exec(cname);
