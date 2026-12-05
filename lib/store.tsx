@@ -76,6 +76,17 @@ export interface PerformanceStats {
   bigRunPlaceCount: number; // 激走のうち3着以内に入った数(馬券になった激走)
 }
 
+// 注目ポイント別の成績。◎をつけた全頭(結果あり)が対象。注目ポイントは複数選べるため、
+// 1頭が複数の行に数えられる。"all" は比較用の◎全体、"none" は注目ポイントなし。
+export interface FocusStat {
+  key: FocusPoint | "none" | "all";
+  count: number;
+  winRate: number; // 0-100
+  placeRate: number; // 0-100
+  // 人気より上の着順(激走+好走)の割合。JRAの確定データがある馬だけで計算し、無ければ null
+  outperformRate: number | null;
+}
+
 export interface OverallStats {
   observedRaceCount: number; // ◎を1頭以上つけたレース数
   resultedRaceCount: number; // うち結果入力済みのレース数
@@ -126,6 +137,7 @@ interface StoreContextValue {
   getFinishBreakdown: () => FinishBreakdown;
   getOddsBandBreakdown: () => OddsBandStat[];
   getPerformanceStats: () => PerformanceStats;
+  getFocusStats: () => FocusStat[];
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -691,6 +703,40 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, [getPrimaryPicksWithResults]);
 
+  const getFocusStats = useCallback((): FocusStat[] => {
+    const resultById = new Map(results.map((r) => [r.id, r]));
+    const picks = observations
+      .filter((o) => o.overall === "◎")
+      .map((o) => ({ focus: o.focus, result: resultById.get(resultId(o.raceId, o.horseNo)) }))
+      .filter((p): p is { focus: FocusPoint[]; result: Result } => p.result !== undefined);
+
+    function summarize(key: FocusStat["key"], group: typeof picks): FocusStat {
+      const count = group.length;
+      const rate = (n: number) => (count === 0 ? 0 : (n / count) * 100);
+      const performances = group
+        .map((p) => classifyPerformance(p.result))
+        .filter((p): p is Performance => p !== null);
+      const outperform = performances.filter((p) => p === "激走" || p === "好走").length;
+      return {
+        key,
+        count,
+        winRate: rate(group.filter((p) => p.result.finish === "1着").length),
+        placeRate: rate(group.filter((p) => p.result.finish !== "着外").length),
+        outperformRate:
+          performances.length === 0 ? null : (outperform / performances.length) * 100,
+      };
+    }
+
+    const points: FocusPoint[] = ["body", "demeanor", "movement"];
+    return [
+      ...points.map((point) =>
+        summarize(point, picks.filter((p) => p.focus.includes(point)))
+      ),
+      summarize("none", picks.filter((p) => p.focus.length === 0)),
+      summarize("all", picks),
+    ];
+  }, [observations, results]);
+
   const value = useMemo<StoreContextValue>(
     () => ({
       races,
@@ -710,6 +756,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       getFinishBreakdown,
       getOddsBandBreakdown,
       getPerformanceStats,
+      getFocusStats,
     }),
     [
       races,
@@ -729,6 +776,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       getFinishBreakdown,
       getOddsBandBreakdown,
       getPerformanceStats,
+      getFocusStats,
     ]
   );
 

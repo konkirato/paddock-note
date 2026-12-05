@@ -1,8 +1,9 @@
 "use client";
 
 import { Donut } from "@/components/Donut";
+import { FOCUS_POINTS } from "@/lib/observationFields";
 import { BIG_RUN_MARGIN, PERFORMANCES, type Performance } from "@/lib/performance";
-import { useStore } from "@/lib/store";
+import { useStore, type FocusStat } from "@/lib/store";
 
 const PERFORMANCE_NOTES: Record<Performance, string> = {
   激走: `人気より${BIG_RUN_MARGIN}つ以上上`,
@@ -19,12 +20,18 @@ const FINISH_COLORS = {
 };
 
 export default function StatsPage() {
-  const { getOverallStats, getFinishBreakdown, getOddsBandBreakdown, getPerformanceStats } =
-    useStore();
+  const {
+    getOverallStats,
+    getFinishBreakdown,
+    getOddsBandBreakdown,
+    getPerformanceStats,
+    getFocusStats,
+  } = useStore();
   const stats = getOverallStats();
   const finish = getFinishBreakdown();
   const oddsBands = getOddsBandBreakdown();
   const performance = getPerformanceStats();
+  const focusStats = getFocusStats();
 
   const segments = [
     { label: "1着", value: finish.first, color: FINISH_COLORS.first },
@@ -139,6 +146,8 @@ export default function StatsPage() {
         )}
       </div>
 
+      <FocusStatsCard stats={focusStats} />
+
       <div className="rounded-[14px] border border-border bg-card p-4">
         <p className="mb-2.5 text-xs text-muted">オッズ帯別の複勝率(◎)</p>
         {oddsBands.every((b) => b.count === 0) ? (
@@ -193,6 +202,85 @@ function SubStat({ value, label }: { value: string; label: string }) {
     <div className="text-center">
       <div className="text-[22px] font-bold tabular-nums text-foreground">{value}</div>
       <div className="mt-0.5 text-[11px] text-muted">{label}</div>
+    </div>
+  );
+}
+
+const FOCUS_LABELS: Record<FocusStat["key"], string> = {
+  ...(Object.fromEntries(FOCUS_POINTS.map((p) => [p.key, p.label])) as Record<
+    (typeof FOCUS_POINTS)[number]["key"],
+    string
+  >),
+  none: "指定なし",
+  all: "◎全体",
+};
+
+// 一番よい注目ポイントを言葉で出すのに必要な最低頭数(少ないと偶然の差が大きい)。
+const INSIGHT_MIN_COUNT = 3;
+
+function FocusStatsCard({ stats }: { stats: FocusStat[] }) {
+  const all = stats.find((s) => s.key === "all")!;
+  const rows = stats.filter((s) => s.key !== "all");
+  const best = rows
+    .filter((s) => s.key !== "none" && s.count >= INSIGHT_MIN_COUNT)
+    .sort((a, b) => b.placeRate - a.placeRate)[0];
+
+  return (
+    <div className="mb-3.5 rounded-[14px] border border-border bg-card p-4">
+      <p className="mb-2 text-xs text-muted">注目ポイント別の成績(◎をつけた{all.count}頭)</p>
+      {all.count === 0 ? (
+        <p className="text-sm text-muted">
+          観察画面で◎に「馬体・気配・動き」をつけると、どこに注目したときに当たるかが集計されます。
+        </p>
+      ) : (
+        <>
+          {best && best.placeRate > all.placeRate && (
+            <p className="mb-3 text-[13px] text-foreground">
+              「{FOCUS_LABELS[best.key]}」に注目した◎の複勝率は
+              <span className="mx-0.5 font-bold">{Math.round(best.placeRate)}%</span>
+              (◎全体 {Math.round(all.placeRate)}%)
+            </p>
+          )}
+          <div className="flex items-center gap-1 pb-1 text-[11px] text-muted">
+            <span className="flex-1" />
+            <span className="w-8 text-right">頭数</span>
+            <span className="w-11 text-right">単勝率</span>
+            <span className="w-11 text-right">複勝率</span>
+            <span className="w-14 text-right">人気より上</span>
+          </div>
+          {rows.map((s) => (
+            <FocusStatRow key={s.key} stat={s} baseline={all} />
+          ))}
+          <div className="mt-1 border-t border-border pt-1">
+            <FocusStatRow stat={all} />
+          </div>
+          <p className="mt-2 text-[11px] text-muted">
+            注目ポイントは複数選べるため、1頭が複数の行に入ります。「人気より上」はJRAの確定データがある馬だけで計算します。
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+// baseline(◎全体)より複勝率が高い行は太字にする。
+function FocusStatRow({ stat, baseline }: { stat: FocusStat; baseline?: FocusStat }) {
+  const empty = stat.count === 0;
+  const better = baseline != null && !empty && stat.placeRate > baseline.placeRate;
+  const pct = (v: number | null) => (empty || v == null ? "-" : `${Math.round(v)}%`);
+  return (
+    <div
+      className={`flex items-center gap-1 py-1 text-[13px] tabular-nums ${
+        empty ? "text-muted" : "text-foreground"
+      }`}
+    >
+      <span className={`flex-1 ${stat.key === "all" ? "text-muted" : ""}`}>
+        {FOCUS_LABELS[stat.key]}
+      </span>
+      <span className="w-8 text-right text-muted">{stat.count}</span>
+      <span className="w-11 text-right">{pct(stat.winRate)}</span>
+      <span className={`w-11 text-right ${better ? "font-bold" : ""}`}>{pct(stat.placeRate)}</span>
+      <span className="w-14 text-right">{pct(stat.outperformRate)}</span>
     </div>
   );
 }
