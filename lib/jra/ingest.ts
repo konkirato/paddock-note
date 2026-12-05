@@ -7,6 +7,8 @@
 //   3. 直前情報 発走1時間前から、オッズページ(オッズ・馬体重・取消)(4分ごと)
 //   4. 出走馬   枠順確定前の出馬表(6時間ごと)。枠番が入ったら枠順確定とする
 //   5. 前売り   枠順確定済みで発走が先のレースのオッズ(2時間ごと、夜間は6時間ごと)
+// 結果は直前情報より先に処理するが、更新が必要な直前情報のレース数ぶん(最大6件)は
+// 結果に使わずに残す。たまった結果は次の回以降に回る。
 import { RequestBudgetExceeded, type JraFetcher } from "./fetcher";
 import {
   parseCard,
@@ -34,6 +36,9 @@ const RESULT_DELAY = 10 * MINUTE; // 発走からこの時間がたったら結�
 const RESULT_GIVE_UP_DAYS = 3; // これより前のレースは結果を探さない
 const LIVE_WINDOW = 60 * MINUTE; // 発走までこの時間を切ったら直前情報を頻繁に取る
 const LIVE_INTERVAL = 4 * MINUTE;
+// 結果をまとめて取り込む回(ループを止めていた後など)でも直前情報が止まらないよう、
+// 更新が必要な直前情報のレース数ぶん(最大この件数)を、結果より先に取り分けておく。
+const LIVE_RESERVE_MAX = 6;
 const CARD_INTERVAL = 6 * 60 * MINUTE;
 const ADVANCE_ODDS_INTERVAL = 2 * 60 * MINUTE;
 
@@ -141,6 +146,7 @@ export interface IngestReport {
   liveOddsRaces: string[];
   cardRaces: string[];
   advanceOddsRaces: string[];
+  resultsDeferred: boolean; // 直前情報の枠を残すため、結果の一部を次の回に回した
   stoppedByBudget: boolean;
   errors: string[];
 }
@@ -183,6 +189,7 @@ export async function runIngest({
     liveOddsRaces: [],
     cardRaces: [],
     advanceOddsRaces: [],
+    resultsDeferred: false,
     stoppedByBudget: false,
     errors: [],
   };
@@ -202,7 +209,10 @@ export async function runIngest({
   try {
     await attempt("出馬表メニュー", discover);
     const races = await store.listRaces(jstDate(now, -RESULT_GIVE_UP_DAYS), jstDate(now, 7));
-    await collectResults(races);
+    const liveDue = races.filter(
+      (r) => isLive(r) && r.odds_cname && olderThan(r.odds_fetched_at, LIVE_INTERVAL, now)
+    );
+    await collectResults(races, Math.min(liveDue.length, LIVE_RESERVE_MAX));
     await refreshOdds(races.filter(isLive), LIVE_INTERVAL, report.liveOddsRaces);
     await refreshCards(races);
     await refreshOdds(
@@ -265,7 +275,8 @@ export async function runIngest({
     await store.setFetchedAt("card_menu", now);
   }
 
-  async function collectResults(races: MasterRace[]) {
+  // reserve: 直前情報のために残しておくリクエスト数。結果はこれに手を付けない。
+  async function collectResults(races: MasterRace[], reserve: number) {
     const waiting = races.filter((r) => {
       const t = postTimeMs(r);
       return (
@@ -278,30 +289,32 @@ export async function runIngest({
     if (waiting.length === 0) return;
 
     let menu: MeetingLink[] | null = null;
-    const lists = new Map<string, ResultListItem[]>();
+    const lists = new Map<string, ResultListItem[]>(); // key: `${track}|${date}`
 
     for (const race of waiting) {
-      // 結果ページと確定オッズの2件を続けて取れないときは、次の回に回す。
-      if (fetcher.remaining() < 2) throw new RequestBudgetExceeded();
+      // このレースに要る件数: 結果ページ + 確定オッズ、まだなら結果メニューと結果一覧。
+      // 直前情報の枠を残して足りなければ、残りは次の回に回す(全体は止めずに直前情報へ進む)。
+      const listKey = `${race.track}|${race.date}`;
+      const needed = 2 + (menu ? 0 : 1) + (lists.has(listKey) ? 0 : 1);
+      if (fetcher.remaining() - reserve < needed) {
+        report.resultsDeferred = true;
+        return;
+      }
 
       const ok = await attempt(`結果 ${label(race)}`, async () => {
         menu ??= parseResultMenu(await fetcher.fetch("accessS.html", RESULT_MENU_CNAME, "POST"));
         const meeting = menu.find((m) => m.track === race.track && m.date === race.date);
-        let item: ResultListItem | undefined;
-        if (meeting) {
-          if (!lists.has(meeting.cname)) {
-            lists.set(
-              meeting.cname,
-              parseResultList(await fetcher.fetch("accessS.html", meeting.cname, "POST"))
-            );
-          }
-          item = lists.get(meeting.cname)!.find((i) => i.raceNo === race.race_no);
+        if (meeting && !lists.has(listKey)) {
+          lists.set(
+            listKey,
+            parseResultList(await fetcher.fetch("accessS.html", meeting.cname, "POST"))
+          );
         }
+        const item = lists.get(listKey)?.find((i) => i.raceNo === race.race_no);
         if (!item) {
           await store.updateRace(race.id, { result_checked_at: now.toISOString() });
           return;
         }
-        if (fetcher.remaining() < 2) throw new RequestBudgetExceeded();
 
         const result = parseResult(await fetcher.fetch("accessS.html", item.resultCname, "GET"));
         if (!result.confirmed || result.entries.length === 0) {
