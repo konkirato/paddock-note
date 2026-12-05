@@ -63,10 +63,19 @@ export function ResultScreen({ raceId }: ResultScreenProps) {
     );
   }
 
+  // 画面を開いたあとに自動判定の結果が届いた馬は、まだ手で選んでいなければその結果を出す。
+  function shownFrom(source: Record<number, PendingResult>, horseNo: number): PendingResult {
+    const own = source[horseNo];
+    if (own?.finish) return own;
+    const stored = getResult(raceId, horseNo);
+    if (stored) return { finish: stored.finish, oddsBand: stored.oddsBand };
+    return own ?? { finish: null, oddsBand: null };
+  }
+
   function updateField(horseNo: number, patch: Partial<PendingResult>) {
     let next: PendingResult;
     setPending((prev) => {
-      next = { ...prev[horseNo], ...patch };
+      next = { ...shownFrom(prev, horseNo), ...patch };
       return { ...prev, [horseNo]: next };
     });
     // オッズ帯が未選択でも着順が決まっていれば保存する(的中率の集計には使うが、
@@ -77,16 +86,22 @@ export function ResultScreen({ raceId }: ResultScreenProps) {
   }
 
   function handleFinish() {
+    // JRAから選んだレースは、着順が確定すると自動で結果が入る。ここで「着外」を
+    // 手入力として保存すると自動判定で上書きされなくなるため、何もせずに戻る。
+    if (race!.masterRaceId) {
+      router.push("/");
+      return;
+    }
     // 着順が未入力の馬は「着外」として確定させ、全頭入力していなくても完了できるようにする。
     for (const o of targets) {
-      if (!pendingRef.current[o.horseNo]?.finish) {
+      if (!shownFrom(pendingRef.current, o.horseNo).finish) {
         setResult(raceId, o.horseNo, "着外", null);
       }
     }
     router.push("/");
   }
 
-  const doneCount = targets.filter((o) => pending[o.horseNo]?.finish).length;
+  const doneCount = targets.filter((o) => shownFrom(pending, o.horseNo).finish).length;
 
   return (
     <main className="mx-auto max-w-[380px] p-3 pb-28">
@@ -97,7 +112,7 @@ export function ResultScreen({ raceId }: ResultScreenProps) {
         <p className="mt-0.5 text-xs text-muted">
           {race.track} ・ {race.date}
         </p>
-        <p className="text-base font-bold text-foreground">{race.raceNo}R 結果を入力</p>
+        <p className="text-base font-bold text-foreground">{race.raceNo}R 結果</p>
       </header>
 
       {targets.length === 0 ? (
@@ -106,7 +121,11 @@ export function ResultScreen({ raceId }: ResultScreenProps) {
         </p>
       ) : (
         <>
-          <p className="mb-2 px-1.5 text-xs text-muted">◎○△をつけた馬の結果を入力します</p>
+          <p className="mb-2 px-1.5 text-xs text-muted">
+            {race.masterRaceId
+              ? "JRAの着順が確定すると自動で入ります。ここで直した結果は自動では上書きされません"
+              : "◎○△をつけた馬の結果を入力します"}
+          </p>
           <div className="flex flex-col gap-2">
             {targets.map((o) => (
               <div key={o.horseNo} className="rounded-[14px] border border-border bg-card p-3.5">
@@ -126,7 +145,7 @@ export function ResultScreen({ raceId }: ResultScreenProps) {
                       type="button"
                       onClick={() => updateField(o.horseNo, { finish: opt })}
                       className={`h-10 flex-1 rounded-lg border text-sm tabular-nums ${
-                        pending[o.horseNo]?.finish === opt
+                        shownFrom(pending, o.horseNo).finish === opt
                           ? "border-accent bg-accent text-accent-foreground"
                           : "border-border bg-card text-foreground"
                       }`}
@@ -144,7 +163,7 @@ export function ResultScreen({ raceId }: ResultScreenProps) {
                       type="button"
                       onClick={() => updateField(o.horseNo, { oddsBand: opt })}
                       className={`h-10 flex-1 rounded-lg border text-xs ${
-                        pending[o.horseNo]?.oddsBand === opt
+                        shownFrom(pending, o.horseNo).oddsBand === opt
                           ? "border-accent bg-accent text-accent-foreground"
                           : "border-border bg-card text-foreground"
                       }`}

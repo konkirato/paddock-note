@@ -10,7 +10,7 @@ import { useClickOutside } from "@/hooks/useClickOutside";
 import { useRaceEntries } from "@/lib/raceEntries";
 import { useStore } from "@/lib/store";
 import { getWakuColor, getWakuNumber } from "@/lib/waku";
-import type { FocusPoint, MarkValue } from "@/types";
+import type { FocusPoint, MarkValue, Result } from "@/types";
 
 interface ObserveScreenProps {
   raceId: string;
@@ -18,7 +18,7 @@ interface ObserveScreenProps {
 
 export function ObserveScreen({ raceId }: ObserveScreenProps) {
   const router = useRouter();
-  const { getRace, getObservation, setOverall, toggleFocus } = useStore();
+  const { getRace, getObservation, setOverall, toggleFocus, getResult } = useStore();
   const race = getRace(raceId);
   const entries = useRaceEntries(race?.masterRaceId);
   const [showOdds, setShowOdds] = useShowOdds(raceId);
@@ -33,6 +33,7 @@ export function ObserveScreen({ raceId }: ObserveScreenProps) {
         horseNo,
         wakuColor: getWakuColor(getWakuNumber(horseNo, race.heads)),
         horseName: entry?.horseName ?? null,
+        finishLabel: finishLabel(getResult(raceId, horseNo)),
         scratched: entry?.scratched ?? false,
         odds:
           showOdds && entry
@@ -42,7 +43,7 @@ export function ObserveScreen({ raceId }: ObserveScreenProps) {
         focus: observation?.focus ?? [],
       };
     });
-  }, [race, raceId, entries, showOdds, getObservation]);
+  }, [race, raceId, entries, showOdds, getObservation, getResult]);
 
   const [openHorseNo, setOpenHorseNo] = useState<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -107,7 +108,7 @@ export function ObserveScreen({ raceId }: ObserveScreenProps) {
             href={`/races/${raceId}/result`}
             className="mt-1 inline-flex h-11 items-center justify-center rounded-full bg-accent px-4 text-xs font-semibold text-accent-foreground"
           >
-            結果を入力
+            {horses.some((h) => h.finishLabel) ? "結果を見る" : "結果を入力"}
           </Link>
         </div>
       </header>
@@ -159,4 +160,10 @@ function useShowOdds(raceId: string): [boolean, (shown: boolean) => void] {
     else window.localStorage.removeItem(key);
   }
   return [shown, update];
+}
+
+// 着順の表示。自動判定の結果は確定着順(「5着」)、手入力は区分(「着外」)を出す。
+function finishLabel(result: Result | undefined): string | null {
+  if (!result) return null;
+  return result.finishPosition != null ? `${result.finishPosition}着` : result.finish;
 }

@@ -263,6 +263,69 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, [supabase, setRaces, setObservations, setResults]);
 
+  // DBから結果を読み直して手元に反映する。JRAから選んだレースは、着順が確定するとDB側の
+  // トリガーが結果を書き込むため、画面にはこれで取り込む。送信待ちの手入力がある行は上書きしない。
+  const reloadResults = useCallback(
+    async (raceIds: string[]) => {
+      if (raceIds.length === 0) return;
+      const { data, error } = await supabase.from("results").select("*").in("race_id", raceIds);
+      if (error) {
+        console.error(error);
+        return;
+      }
+      const fetched = (data as ResultRow[]).map(resultFromRow);
+      if (fetched.length === 0) return;
+      const pendingWrites = writeQueuesRef.current;
+      setResults((prev) => {
+        const byId = new Map(prev.map((r) => [r.id, r]));
+        for (const result of fetched) {
+          if (!pendingWrites.has(result.id)) byId.set(result.id, result);
+        }
+        return [...byId.values()];
+      });
+    },
+    [supabase, setResults]
+  );
+
+  // 着順の確定を受け取って結果を反映する。
+  // ・開いている間: Realtime で race_master が final になった通知を受け、そのレースを読み直す
+  // ・バックグラウンドから戻ったとき: 通知が途切れている可能性があるので、
+  //   JRAから選んだレースのうち結果がまだないものをまとめて読み直す
+  useEffect(() => {
+    if (status !== "ready") return;
+
+    const channel = supabase
+      .channel("race-master-final")
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "race_master", filter: "status=eq.final" },
+        (payload) => {
+          const masterRaceId = (payload.new as { id?: string }).id;
+          if (!masterRaceId) return;
+          const raceIds = racesRef.current
+            .filter((r) => r.masterRaceId === masterRaceId)
+            .map((r) => r.id);
+          void reloadResults(raceIds);
+        }
+      )
+      .subscribe();
+
+    function handleVisible() {
+      if (document.visibilityState !== "visible") return;
+      const resulted = new Set(resultsRef.current.map((r) => r.raceId));
+      const waiting = racesRef.current
+        .filter((r) => r.masterRaceId && !resulted.has(r.id))
+        .map((r) => r.id);
+      void reloadResults(waiting);
+    }
+    document.addEventListener("visibilitychange", handleVisible);
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisible);
+      void supabase.removeChannel(channel);
+    };
+  }, [status, supabase, reloadResults]);
+
   const getRace = useCallback((raceId: string) => races.find((r) => r.id === raceId), [races]);
 
   const addRace = useCallback(

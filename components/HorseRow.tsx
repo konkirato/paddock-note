@@ -7,6 +7,7 @@ interface HorseRowProps {
   horseNo: number;
   wakuColor: WakuColorTokens;
   horseName: string | null; // 手入力のレースは null
+  finishLabel: string | null; // 結果があるときの着順
   scratched: boolean;
   // 表示中のときだけ渡す(隠しているときは null)
   odds: { winOdds: number | null; popularity: number | null } | null;
@@ -22,6 +23,7 @@ export function HorseRow({
   horseNo,
   wakuColor,
   horseName,
+  finishLabel,
   scratched,
   odds,
   overall,
@@ -78,6 +80,8 @@ export function HorseRow({
         )}
       </div>
 
+      {finishLabel && !scratched && <FinishBadge label={finishLabel} />}
+
       {scratched ? (
         <span className="w-12 shrink-0 text-center text-xs text-muted">取消</span>
       ) : (
@@ -104,6 +108,20 @@ function OddsLabel({ winOdds, popularity }: { winOdds: number | null; popularity
       {popularity != null && (
         <span className={`ml-1 ${top ? "font-bold text-foreground" : ""}`}>{popularity}人気</span>
       )}
+    </span>
+  );
+}
+
+// 着順。3着以内は的中の色で目立たせる。
+function FinishBadge({ label }: { label: string }) {
+  const placed = ["1着", "2着", "3着"].includes(label);
+  return (
+    <span
+      className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold tabular-nums ${
+        placed ? "bg-[#d7f0dd] text-[#1a7a33]" : "bg-[#f0f0f2] text-muted"
+      }`}
+    >
+      {label}
     </span>
   );
 }

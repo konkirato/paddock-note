@@ -9,6 +9,7 @@ export interface HorseListItem {
   horseNo: number;
   wakuColor: WakuColorTokens;
   horseName: string | null;
+  finishLabel: string | null; // 結果があるときの着順(「1着」「着外」など)
   scratched: boolean;
   odds: { winOdds: number | null; popularity: number | null } | null; // 隠しているときは null
   overall: MarkValue | null;
@@ -49,6 +50,7 @@ export function ObservationList({
                 horseNo={horse.horseNo}
                 wakuColor={horse.wakuColor}
                 horseName={horse.horseName}
+                finishLabel={horse.finishLabel}
                 scratched={horse.scratched}
                 odds={horse.odds}
                 overall={horse.overall}
