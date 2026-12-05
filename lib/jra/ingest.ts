@@ -2,11 +2,11 @@
 // 1回ごとに「いま取りに行くべきページ」だけを、リクエスト数の上限内で取得する。
 //
 // 優先順:
-//   1. 発見     出馬表メニュー → 開催日ごとのレース一覧(1時間ごと)
+//   1. 発見     出馬表メニュー → 開催日ごとのレース一覧(1時間ごと、夜間は3時間ごと)
 //   2. 結果     発走10分後から、結果メニュー → 結果一覧 → 結果ページ + 確定オッズ(10分ごと)
 //   3. 直前情報 発走1時間前から、オッズページ(オッズ・馬体重・取消)(4分ごと)
 //   4. 出走馬   枠順確定前の出馬表(6時間ごと)。枠番が入ったら枠順確定とする
-//   5. 前売り   枠順確定済みで発走が先のレースのオッズ(2時間ごと)
+//   5. 前売り   枠順確定済みで発走が先のレースのオッズ(2時間ごと、夜間は6時間ごと)
 import { RequestBudgetExceeded, type JraFetcher } from "./fetcher";
 import {
   parseCard,
@@ -36,6 +36,18 @@ const LIVE_WINDOW = 60 * MINUTE; // 発走までこの時間を切ったら直�
 const LIVE_INTERVAL = 4 * MINUTE;
 const CARD_INTERVAL = 6 * 60 * MINUTE;
 const ADVANCE_ODDS_INTERVAL = 2 * 60 * MINUTE;
+
+// 夜間(日本時間 18時〜翌7時)はレースがなく、前売りオッズもほとんど動かないので間隔を広げる。
+// 結果と直前情報は発走時刻で決まるため、夜間には対象がなく影響しない。
+const NIGHT_START_HOUR = 18;
+const NIGHT_END_HOUR = 7;
+const NIGHT_DISCOVERY_INTERVAL = 3 * 60 * MINUTE;
+const NIGHT_ADVANCE_ODDS_INTERVAL = 6 * 60 * MINUTE;
+
+export function isNightJst(at: Date): boolean {
+  const hour = new Date(at.getTime() + 9 * 60 * MINUTE).getUTCHours();
+  return hour >= NIGHT_START_HOUR || hour < NIGHT_END_HOUR;
+}
 
 export type RaceStatus = "entries" | "drawn" | "final" | "cancelled";
 
@@ -163,6 +175,7 @@ export async function runIngest({
   now?: Date;
 }): Promise<IngestReport> {
   const startBudget = fetcher.remaining();
+  const night = isNightJst(now);
   const report: IngestReport = {
     requests: 0,
     discoveredRaces: 0,
@@ -194,7 +207,7 @@ export async function runIngest({
     await refreshCards(races);
     await refreshOdds(
       races.filter((r) => r.status === "drawn" && !isLive(r) && !isPast(r)),
-      ADVANCE_ODDS_INTERVAL,
+      night ? NIGHT_ADVANCE_ODDS_INTERVAL : ADVANCE_ODDS_INTERVAL,
       report.advanceOddsRaces
     );
   } catch (error) {
@@ -224,7 +237,8 @@ export async function runIngest({
   }
 
   async function discover() {
-    if (!olderThan(await store.getFetchedAt("card_menu"), DISCOVERY_INTERVAL, now)) return;
+    const interval = night ? NIGHT_DISCOVERY_INTERVAL : DISCOVERY_INTERVAL;
+    if (!olderThan(await store.getFetchedAt("card_menu"), interval, now)) return;
 
     const menu = parseCardMenu(await fetcher.fetch("accessD.html", CARD_MENU_CNAME, "POST"));
     const today = jstDate(now);
