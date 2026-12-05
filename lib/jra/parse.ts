@@ -61,7 +61,10 @@ export interface ResultEntry {
 }
 
 export interface RaceResult {
-  confirmed: boolean; // 払戻金が出ている = 確定
+  // 払戻金が出ていて、かつ出走した全頭に着順(または「中止」などの表記)がある。
+  // 払戻金が出た直後のページは5着までしか載っておらず、6着以下は後から追加されるため、
+  // 払戻金だけで確定と判断すると6着以下の着順が欠ける。
+  confirmed: boolean;
   entries: ResultEntry[];
 }
 
@@ -269,7 +272,11 @@ export function parseResult(html: string): RaceResult {
       bodyWeightDiff: weight.diff,
     });
   });
-  return { confirmed: $(".refund_area").length > 0, entries };
+  const hasRefund = $(".refund_area").length > 0;
+  const allPlaced = entries.every(
+    (e) => e.status !== "running" || e.finishPosition != null || e.finishNote != null
+  );
+  return { confirmed: hasRefund && allPlaced && entries.length > 0, entries };
 }
 
 // 単勝オッズから人気の順位を出す(同じオッズは同じ順位)。発売中は人気がページにないため。
